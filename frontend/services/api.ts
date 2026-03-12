@@ -1,6 +1,6 @@
 import axios from 'axios';
 import Constants from 'expo-constants';
-import { User, Message, Intro, Analytics } from '../types';
+import { User, Message, Intro, Analytics, FirefliesStatus, FirefliesContact, ContactProfile, WarmIntroContext } from '../types';
 
 // Use environment variable directly
 const API_URL = process.env.EXPO_PUBLIC_BACKEND_URL || Constants.expoConfig?.extra?.EXPO_PUBLIC_BACKEND_URL || 'http://localhost:8001';
@@ -131,5 +131,60 @@ export const apiService = {
       params: { limit },
     });
     return response.data.messages;
+  },
+
+  // Fireflies integration endpoints
+  connectFireflies: async (userId: string, apiKey: string): Promise<{ success: boolean; fireflies_user: any }> => {
+    const response = await api.post('/fireflies/connect', {
+      user_id: userId,
+      api_key: apiKey,
+    });
+    return response.data;
+  },
+
+  getFirefliesStatus: async (userId: string): Promise<FirefliesStatus> => {
+    const response = await api.get(`/fireflies/status/${userId}`);
+    return response.data;
+  },
+
+  syncFireflies: async (userId: string): Promise<{ success: boolean; transcripts_synced: number; contacts_found: number }> => {
+    const response = await api.post(`/fireflies/sync/${userId}`);
+    return response.data;
+  },
+
+  getNetwork: async (userId: string, sortBy: string = 'meeting_count'): Promise<{ contacts: FirefliesContact[]; total: number }> => {
+    const response = await api.get(`/fireflies/network/${userId}`, {
+      params: { sort_by: sortBy },
+    });
+    return response.data;
+  },
+
+  getContactDetail: async (userId: string, contactId: string): Promise<FirefliesContact> => {
+    const response = await api.get(`/fireflies/contact/${userId}/${contactId}`);
+    return response.data;
+  },
+
+  buildContactProfile: async (userId: string, contactId: string): Promise<{ success: boolean; profile: ContactProfile }> => {
+    const response = await api.post(`/fireflies/profile/${userId}/${contactId}`);
+    return response.data;
+  },
+
+  getContactProfile: async (userId: string, contactId: string): Promise<{ profile: ContactProfile | null }> => {
+    const response = await api.get(`/fireflies/profile/${userId}/${contactId}`);
+    return response.data;
+  },
+
+  generateWarmIntro: async (userId: string, contactId: string, targetUserId: string): Promise<WarmIntroContext> => {
+    const response = await api.post('/fireflies/warm-intro', {
+      user_id: userId,
+      contact_id: contactId,
+      target_user_id: targetUserId,
+    });
+    return response.data;
+  },
+
+  disconnectFireflies: async (userId: string): Promise<{ success: boolean }> => {
+    const response = await api.post(`/fireflies/disconnect/${userId}`);
+    return response.data;
   },
 };

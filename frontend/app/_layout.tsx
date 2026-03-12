@@ -59,6 +59,18 @@ export default function RootLayout() {
         }}
       />
       <Stack.Screen
+        name="network"
+        options={{
+          title: 'My Network',
+        }}
+      />
+      <Stack.Screen
+        name="contact-profile"
+        options={{
+          title: 'Contact Profile',
+        }}
+      />
+      <Stack.Screen
         name="admin"
         options={{
           title: 'Analytics',

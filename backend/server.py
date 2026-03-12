@@ -20,6 +20,8 @@ from services.tts_service import TTSService
 from services.learning_service import LearningService
 from services.matching_service import MatchingService
 from services.moderation_service import ModerationService
+from services.fireflies_service import FirefliesService
+from services.profile_builder_service import ProfileBuilderService
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -36,6 +38,8 @@ tts_service = TTSService()
 learning_service = LearningService(db)
 matching_service = MatchingService(db, gemini_service)
 moderation_service = ModerationService()
+fireflies_service = FirefliesService(db)
+profile_builder_service = ProfileBuilderService(db)
 
 # Setup templates
 templates = Jinja2Templates(directory=str(ROOT_DIR / "templates"))
@@ -903,6 +907,166 @@ async def create_intro_admin(intro: AdminIntroCreate):
     except Exception as e:
         logger.error(f"Error creating admin intro: {str(e)}")
         return {"success": False, "error": str(e)}
+
+# ============================================================================
+# FIREFLIES INTEGRATION ROUTES
+# ============================================================================
+
+class FirefliesConnectRequest(BaseModel):
+    user_id: str
+    api_key: str
+
+class WarmIntroRequest(BaseModel):
+    user_id: str
+    contact_id: str
+    target_user_id: str
+
+@api_router.post("/fireflies/connect")
+async def connect_fireflies(request: FirefliesConnectRequest):
+    """Connect a Fireflies account by verifying and storing the API key."""
+    try:
+        # Verify the API key
+        ff_user = await fireflies_service.verify_api_key(request.api_key)
+
+        # Store connection
+        await db.fireflies_connections.update_one(
+            {"user_id": request.user_id},
+            {
+                "$set": {
+                    "user_id": request.user_id,
+                    "api_key": request.api_key,
+                    "fireflies_email": ff_user.get("email"),
+                    "fireflies_name": ff_user.get("name"),
+                    "fireflies_user_id": ff_user.get("user_id"),
+                    "num_transcripts": ff_user.get("num_transcripts", 0),
+                    "connected_at": datetime.utcnow(),
+                    "updated_at": datetime.utcnow(),
+                },
+            },
+            upsert=True,
+        )
+
+        return {
+            "success": True,
+            "fireflies_user": {
+                "email": ff_user.get("email"),
+                "name": ff_user.get("name"),
+                "num_transcripts": ff_user.get("num_transcripts", 0),
+            },
+        }
+    except Exception as e:
+        logger.error(f"Fireflies connect error: {str(e)}")
+        raise HTTPException(status_code=400, detail=f"Failed to connect Fireflies: {str(e)}")
+
+@api_router.get("/fireflies/status/{user_id}")
+async def get_fireflies_status(user_id: str):
+    """Check if user has Fireflies connected and get sync status."""
+    conn = await db.fireflies_connections.find_one({"user_id": user_id})
+    if not conn:
+        return {"connected": False}
+
+    return {
+        "connected": True,
+        "fireflies_email": conn.get("fireflies_email"),
+        "fireflies_name": conn.get("fireflies_name"),
+        "num_transcripts": conn.get("num_transcripts", 0),
+        "transcript_count": conn.get("transcript_count", 0),
+        "last_synced_at": conn.get("last_synced_at").isoformat() if conn.get("last_synced_at") else None,
+        "connected_at": conn.get("connected_at").isoformat() if conn.get("connected_at") else None,
+    }
+
+@api_router.post("/fireflies/sync/{user_id}")
+async def sync_fireflies(user_id: str):
+    """Sync transcripts from Fireflies and build contact database."""
+    try:
+        result = await fireflies_service.sync_user_transcripts(user_id)
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"Fireflies sync error: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/fireflies/network/{user_id}")
+async def get_network(user_id: str, sort_by: str = "meeting_count"):
+    """Get the user's network of contacts from Fireflies meetings."""
+    try:
+        contacts = await fireflies_service.get_user_contacts(user_id, sort_by)
+        return {"contacts": contacts, "total": len(contacts)}
+    except Exception as e:
+        logger.error(f"Network fetch error: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/fireflies/contact/{user_id}/{contact_id}")
+async def get_contact_detail(user_id: str, contact_id: str):
+    """Get detailed data for a single contact."""
+    try:
+        contact = await fireflies_service.get_contact_detail(user_id, contact_id)
+        if not contact:
+            raise HTTPException(status_code=404, detail="Contact not found")
+        return contact
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Contact detail error: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/fireflies/profile/{user_id}/{contact_id}")
+async def build_contact_profile(user_id: str, contact_id: str):
+    """Generate an AI-powered profile for a contact."""
+    try:
+        profile = await profile_builder_service.build_contact_profile(user_id, contact_id)
+        # Convert datetime for JSON serialization
+        if "generated_at" in profile:
+            profile["generated_at"] = profile["generated_at"].isoformat()
+        return {"success": True, "profile": profile}
+    except Exception as e:
+        logger.error(f"Profile build error: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/fireflies/profile/{user_id}/{contact_id}")
+async def get_contact_profile(user_id: str, contact_id: str):
+    """Get an existing generated profile for a contact."""
+    try:
+        profile = await db.fireflies_profiles.find_one({
+            "user_id": user_id,
+            "contact_id": contact_id,
+        })
+        if not profile:
+            return {"profile": None}
+
+        profile["_id"] = str(profile["_id"])
+        if "generated_at" in profile and hasattr(profile["generated_at"], "isoformat"):
+            profile["generated_at"] = profile["generated_at"].isoformat()
+        return {"profile": profile}
+    except Exception as e:
+        logger.error(f"Profile fetch error: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/fireflies/warm-intro")
+async def generate_warm_intro(request: WarmIntroRequest):
+    """Generate a warm introduction between a Fireflies contact and a ChekInn user."""
+    try:
+        intro_context = await profile_builder_service.get_warm_intro_context(
+            user_id=request.user_id,
+            contact_id=request.contact_id,
+            target_user_id=request.target_user_id,
+        )
+        return {"success": True, **intro_context}
+    except Exception as e:
+        logger.error(f"Warm intro error: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/fireflies/disconnect/{user_id}")
+async def disconnect_fireflies(user_id: str):
+    """Disconnect Fireflies account and remove stored data."""
+    try:
+        await db.fireflies_connections.delete_one({"user_id": user_id})
+        await db.fireflies_contacts.delete_many({"user_id": user_id})
+        await db.fireflies_meetings.delete_many({"user_id": user_id})
+        await db.fireflies_profiles.delete_many({"user_id": user_id})
+        return {"success": True}
+    except Exception as e:
+        logger.error(f"Fireflies disconnect error: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 # ============================================================================
 # ANALYTICS ROUTES

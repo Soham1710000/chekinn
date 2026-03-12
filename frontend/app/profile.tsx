@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useUserStore } from '../store/userStore';
+import { apiService } from '../services/api';
+import { FirefliesStatus } from '../types';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { Colors, Spacing, Typography, BorderRadius } from '../constants/design';
 
@@ -20,6 +22,13 @@ export default function ProfileScreen() {
   const user = useUserStore((state) => state.user);
   const clearUser = useUserStore((state) => state.clearUser);
   const [loading, setLoading] = useState(false);
+  const [ffStatus, setFfStatus] = useState<FirefliesStatus | null>(null);
+
+  useEffect(() => {
+    if (user) {
+      apiService.getFirefliesStatus(user.id).then(setFfStatus).catch(() => {});
+    }
+  }, [user]);
 
   if (!user) {
     return null;
@@ -110,6 +119,28 @@ export default function ProfileScreen() {
               <Text style={styles.contextValue}>{user.intent}</Text>
             </View>
           )}
+        </View>
+
+        {/* Fireflies Integration */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Integrations</Text>
+          <TouchableOpacity
+            style={styles.settingItem}
+            onPress={() => router.push('/network')}
+          >
+            <View style={styles.settingInfo}>
+              <Ionicons name="mic-outline" size={20} color={Colors.accent} />
+              <View>
+                <Text style={styles.settingLabel}>Fireflies.ai</Text>
+                <Text style={styles.ffStatusText}>
+                  {ffStatus?.connected
+                    ? `Connected \u00B7 ${ffStatus.transcript_count || 0} meetings synced`
+                    : 'Connect to build your network from meetings'}
+                </Text>
+              </View>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#7F8C8D" />
+          </TouchableOpacity>
         </View>
 
         {/* Logout */}
@@ -218,6 +249,11 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.base,
     color: Colors.text.primary,
     lineHeight: Typography.sizes.base * Typography.lineHeights.chat,
+  },
+  ffStatusText: {
+    fontSize: 12,
+    color: '#7F8C8D',
+    marginTop: 2,
   },
   logoutButton: {
     flexDirection: 'row',

@@ -36,6 +36,64 @@ export interface Intro {
   created_at: string;
 }
 
+// Fireflies integration types
+export interface FirefliesStatus {
+  connected: boolean;
+  fireflies_email?: string;
+  fireflies_name?: string;
+  num_transcripts?: number;
+  transcript_count?: number;
+  last_synced_at?: string;
+  connected_at?: string;
+}
+
+export interface FirefliesContact {
+  id: string;
+  name: string;
+  emails: string[];
+  meeting_count: number;
+  total_duration_seconds: number;
+  first_meeting_date?: string;
+  last_meeting_date?: string;
+  meeting_titles: string[];
+  word_count: number;
+}
+
+export interface ContactProfile {
+  user_id: string;
+  contact_id: string;
+  contact_name: string;
+  profile: {
+    summary: string;
+    likely_role: string;
+    expertise_areas: string[];
+    what_they_bring: string;
+    conversation_topics: string[];
+    communication_style: string;
+    potential_intro_value: string;
+    suggested_context_for_intro: string;
+  };
+  relationship_strength: {
+    score: number;
+    label: 'strong' | 'moderate' | 'light' | 'acquaintance';
+    breakdown: {
+      frequency: number;
+      duration: number;
+      engagement: number;
+      recency: number;
+    };
+  };
+  meeting_count: number;
+  total_duration_seconds: number;
+  generated_at: string;
+}
+
+export interface WarmIntroContext {
+  intro_message: string;
+  connection_reason: string;
+  talking_points: string[];
+}
+
 export interface Analytics {
   total_users: number;
   active_users: number;
